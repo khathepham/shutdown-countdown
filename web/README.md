@@ -13,6 +13,20 @@ npm run lint       # oxlint + ESLint
 npm run format     # Prettier
 ```
 
+## npm audit
+
+`npm audit --omit=dev` checks only what ships to the browser, and it should
+report 0 vulnerabilities. The `overrides` block in package.json moves two
+packages used by the test tools (js-beautify's glob and editorconfig) to fixed
+versions, so a plain `npm audit` should be clean too.
+
+Never run `npm audit fix --force` here. It "fixes" things by downgrading
+packages to old major versions.
+
+npm itself should not be a dependency of this project. Install it globally with
+`npm install -g npm@11`. If `npm ls npm` lists it inside `web`, remove it with
+`npm uninstall npm`.
+
 ## Sample data or your API
 
 `.env.development` sets `VITE_USE_MOCKS=true`, so the dev server serves the fixtures in
