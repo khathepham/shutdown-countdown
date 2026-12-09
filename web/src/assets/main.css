@@ -1,0 +1,89 @@
+/* Design tokens. Components use these variables instead of hard-coded colors,
+   so light and dark mode only need to change them here. */
+:root {
+  --page-width: 72rem;
+  --radius: 8px;
+
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --border: #e1e4ea;
+  --text: #1b1f27;
+  --text-muted: #5d6573;
+  --accent: #2f5fd0;
+  --accent-ring: rgba(47, 95, 208, 0.35);
+  --track: #dde1e8;
+  /* Increases and decreases use neutral blue and orange, not "good" green and "bad" red:
+     more spending isn't inherently good or bad. */
+  --up: #1f6fb2;
+  --down: #b4580c;
+  --warn: #b7791f;
+  --warn-bg: #fdf3dc;
+  --danger: #c0392b;
+
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151b;
+    --surface: #1a1e26;
+    --surface-2: #222733;
+    --border: #2e3442;
+    --text: #e6e9ef;
+    --text-muted: #9aa3b2;
+    --accent: #6b93ff;
+    --accent-ring: rgba(107, 147, 255, 0.4);
+    --track: #323a4a;
+    --up: #6cb0ec;
+    --down: #f0a463;
+    --warn: #e2b24f;
+    --warn-bg: #3a2f17;
+    --danger: #ef6f61;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+}
+
+button,
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+}
+
+/* Text for screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
