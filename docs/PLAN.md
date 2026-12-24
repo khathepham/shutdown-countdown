@@ -4,8 +4,9 @@ A website that shows, for each fiscal year, where every department's funding sta
 
 This plan is meant to teach as well as direct. Each section says what we chose, why, and what we gave up.
 
-Status: revision 3 (Dec 9, 2026).
+Status: revision 4 (Dec 24, 2026).
 
+- Revision 4: competing proposals. Every amount now belongs to one version of one bill (or to the President's request), so House, Senate, omnibus and CR figures sit side by side and never overwrite each other. See section 6a. The API contract changes are additive, so the current UI keeps working.
 - Revision 3: adds the department list and change feed shapes to the API contract. The Vue UI is in progress on the `ui-scaffold` branch.
 - Revision 2: a backend API server reading from your own database replaces the static-JSON approach. Kha builds the ingest job, database and API; Claude builds the Vue UI for Kha's review.
 
@@ -186,10 +187,14 @@ Conventions:
       "name": "Medical Services",
       "subcommittee": "milcon-va",
       "amounts": {
-        "request":        { "amount": 0, "source_url": "...", "confidence": "high" },
-        "house_committee":{ "amount": 0, "source_url": "...", "confidence": "medium" },
+        "request":        { "amount": 0, "source_url": "...", "confidence": "high", "version_id": 11 },
+        "house_committee":{ "amount": 0, "source_url": "...", "confidence": "medium", "version_id": 42 },
         "house_passed":   null
       },
+      "other_versions": [
+        { "version_id": 37, "stage": "house_committee", "label": "H.R. 0 as reported (earlier vehicle)",
+          "date": "2026-04-21", "amount": 0, "source_url": "...", "confidence": "medium" }
+      ],
       "prior_year_enacted": 0
     }
   ]
@@ -239,6 +244,10 @@ Conventions:
 
 A bill's `kind` is one of `regular`, `minibus`, `omnibus`, `cr`, `supplemental`. A timeline entry's `stage` is `null` for actions that don't move the bill to a new stage (e.g. "Received in the Senate").
 
+Each value in `amounts` is the **headline** version for that stage (section 6a says how it is picked) and names it with `version_id`. `other_versions` lists every other version that set an amount for the account, newest first; it is empty when there is only one. Both fields are additions, so a client that ignores them still works.
+
+The summary's `cr` stays the CR in force (or `{"active": false}`). An added `crs` array lists every CR for the fiscal year, oldest first: `{ "bill": {...}, "through": "2026-12-11", "rule": "prior_year_rate", "law": "P.L. 119-103", "enacted_on": "2026-09-30" }`.
+
 The TypeScript version of every shape above is in `web/src/api/types.ts`. If you go with FastAPI, your Pydantic models and that file should describe the same thing; later we can generate the TypeScript from your OpenAPI spec so they can't drift.
 
 Questions for you on the contract: should `departments/{slug}` include prior-year enacted (it needs last year's enrolled bills parsed too)? And do you want the change feed in v1 or later?
@@ -269,9 +278,21 @@ Tables:
 - **measure_subcommittee**: which subcommittees a bill covers; an omnibus covers several, one per division.
 - **stage_event**: measure, stage, date, detail, source URL.
 - **text_version**: measure, version code, date, XML URL, fetched-at, content hash. Unique on (measure, code).
+- **version**: one set of numbers someone proposed or enacted. Fiscal year, stage, date, label, source URL, and either a text_version (for bill text) or kind `request` (for the President's budget). A text version maps to exactly one version row.
 - **department / agency / account**: the account tree by normalized name, with an optional OMB account code from the crosswalk.
-- **amount**: fiscal year, account, stage, text_version (null for OMB), amount (BIGINT), confidence, source URL.
+- **amount**: version, account, amount (BIGINT), confidence, source URL. Unique on (version, account). Stage and fiscal year come from the version, so two bills at the same stage can't collide.
+- **continuing_resolution**: measure, fiscal year, through date, rule (e.g. `prior_year_rate`), base fiscal year, enacted on. A new row each time a CR is extended.
 - **ingest_run** and **change**: when the job ran and what it changed; this feeds `/api/meta` and the change feed.
+
+### 6a. Competing proposals
+
+Several sets of numbers exist for the same account at once: the President's request, the House bill, the Senate bill, sometimes a second House vehicle (a minibus that folds in a bill that already passed), and finally an omnibus or a CR. The rule is: **store every version, never overwrite, and pick a headline only when reading.**
+
+- **Storing.** Each text version of each bill becomes one `version` row, and every dollar figure parsed from it is an `amount` on that version. The OMB request is one more version with stage `request`. Nothing is updated in place, so the history is always there.
+- **Picking the headline.** For each account and stage, the API shows the version with the latest date. For `final_passage` and `enacted`, a version from a measure that became law always wins. Write this as one SQL query (a `DISTINCT ON (account, stage) ... ORDER BY date DESC` in Postgres) rather than storing a "current" flag that the job must keep in sync.
+- **Omnibus and minibus bills.** An omnibus is one measure covering several subcommittees through its divisions (`measure_subcommittee`). Its `enr` text produces final amounts for accounts that earlier standalone bills also covered; those earlier House and Senate versions stay as they were.
+- **CRs.** A CR doesn't restate account amounts; it says "keep spending at last year's rate through a date". Store that rule in `continuing_resolution`, not copies of numbers. The few accounts a CR sets explicitly (its "anomalies") are stored as amounts on the CR's version. The UI shows a CR as a banner and a date, plus last year's enacted amount as the effective level.
+- **The UI.** Department and account views keep four columns: Request, House, Senate, Final. Each shows its headline version; when `other_versions` isn't empty, a small "2 other versions" link opens the list. The bill page already shows each bill's own text versions.
 
 Two habits worth building in early: make the job **idempotent** (running it twice changes nothing, thanks to the unique keys and content hashes), and keep the **raw source payload** (e.g. a `JSONB` column or saved files) so you can re-parse later without re-downloading.
 
@@ -324,7 +345,7 @@ The two halves run in parallel and meet at each "Together" step.
 | 0 | API key; repo; pick FastAPI/Flask and Postgres/SQLite | Vue scaffold, routing, mock mode | Agree the API contract | Project setup, contract-first design |
 | 1 | Schema v1; Congress.gov client; classify FY2027 bills; stage events from actions | Home board on mocks | `/api/meta` and `/api/fy/{fy}/summary` live; UI switches to your server | REST paging, rate limits, migrations |
 | 2 | `/api/bills/...` | Bill page with timeline | Bill page on real data | Joins, API design |
-| 3 | Parse one bill's XML into accounts and amounts, with fixture tests | Department page on mocks | Department page on real data | XPath, messy text, testing |
+| 3 | Parse one bill's XML into accounts and amounts (one `version` per text version), with fixture tests | Department page on mocks | Department page on real data | XPath, messy text, testing |
 | 4 | Load OMB request; build crosswalk; department totals across bills | Request vs. stage comparisons | Full department view | Joining without shared keys |
 | 5 | Hourly incremental runs; change log | Auto-refresh; "what changed" feed | Live end to end | Idempotent jobs, scheduling |
 | 6 | Docker compose | Production build, About page | Deploy, once you say where | Containers, hosting |
